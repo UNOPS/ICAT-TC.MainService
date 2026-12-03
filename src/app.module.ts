@@ -1,4 +1,5 @@
 import { MailerModule } from '@nestjs-modules/mailer';
+import { databaseConnection } from './config/database.config';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -142,9 +143,7 @@ import { defaultThrottle } from './config/throttle.config';
     AuditModule,
     TypeOrmModule.forRoot({
       type: 'mysql',
-      socketPath: process.env.SOCKET_PATH,
-      // host:  process.env.DATABASE_HOST,
-      port:  parseInt(process.env.DATABASE_PORT),
+      ...databaseConnection(),
       username: process.env.DATABASE_USER,
       password: process.env.DATABASE_PASSWORD,
       database:  process.env.DATABASE_NAME,
