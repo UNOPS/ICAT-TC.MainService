@@ -1,4 +1,9 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+  HttpException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
 import { TypeOrmCrudService } from '@nestjsx/crud-typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CMAssessmentQuestion } from '../entity/cm-assessment-question.entity';
@@ -38,9 +43,16 @@ import {
   floorToHalf,
   floorToHalfOrNull,
 } from 'src/shared/score-rounding.util';
+import {
+  collectProcessRelevance,
+  latestRelevance,
+  NOT_RELEVANT,
+} from 'src/shared/cm-process-relevance.util';
 
 @Injectable()
 export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessmentQuestion> {
+  private readonly logger = new Logger(CMAssessmentQuestionService.name);
+
   constructor(
     @InjectRepository(CMAssessmentQuestion) repo,
     @InjectRepository(CMAssessmentAnswer)
@@ -172,15 +184,15 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
         if (res.assessmentQuestionId)
           ass_question.id = res.assessmentQuestionId;
         if (ass_question.relevance === 0) {
-          ass_question.question = undefined;
-          ass_question.comment = undefined;
+          // A "Not relevant" characteristic carries no answer, justification
+          // or evidence. These must be null, not undefined: TypeORM skips
+          // undefined columns on update, which left the old justification in
+          // place and it kept appearing in the report. The questionId is kept
+          // so the row still dedupes per guiding question.
+          ass_question.comment = null;
+          ass_question.uploadedDocumentPath = null;
         }
-        let q_res;
-        try {
-          q_res = await this.repo.save(ass_question);
-        } catch (err) {
-          return new InternalServerErrorException();
-        }
+        const q_res = await this.repo.save(ass_question);
 
         if (res.type === 'INDIRECT') {
           let ass_answer = new CMAssessmentAnswer();
@@ -211,9 +223,6 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
           ass_answer.approach = Approach.DIRECT;
           if (res.assessmentAnswerId) {
             ass_answer.id = res.assessmentAnswerId;
-            if (ass_question.relevance === 0) {
-              this.assessmentAnswerRepo.delete(ass_answer.id);
-            }
           }
 
           if (ass_question.relevance !== 0) {
@@ -221,19 +230,19 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
           }
         }
       }
-      try {
-        if (selectedSdgs.length > 0) {
-          let res = await this.sdgAssessmentRepo.save(selectedSdgs);
-        }
-        a_ans = await this.assessmentAnswerRepo.save(_answers);
-      } catch (err) {
-        throw new InternalServerErrorException();
+      if (selectedSdgs.length > 0) {
+        await this.sdgAssessmentRepo.save(selectedSdgs);
       }
+      a_ans = await this.assessmentAnswerRepo.save(_answers);
       await this.saveDataRequests(_answers);
+      await this.applyProcessRelevance(assessment.id, results);
 
       if (assessment.assessment_approach === 'DIRECT' && !isDraft) {
         assessment.isDraft = isDraft;
-        this.assessmentRepo.save(assessment);
+        // Awaited so that saveTcValue below runs after it: this saves the whole
+        // assessment as the browser sent it, including stale scores, so it must
+        // not land after the fresh tc_value/process_score/outcome_score update.
+        await this.assessmentRepo.save(assessment);
         let resultObj = new Results();
         let res = await this.calculateResult(assessment.id);
         let exist = await this.resultsRepo.findOne({
@@ -247,7 +256,7 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
         resultObj.averageOutcome = res.outcome_score?.outcome_score;
         await this.resultsRepo.save(resultObj);
 
-        this.saveTcValue(assessment.id, res);
+        await this.saveTcValue(assessment.id, res);
       }
       if (expectedGHGMitigation !== undefined) {
         let cm_detail =
@@ -263,7 +272,80 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
       }
       return a_ans;
     } catch (error) {
-      throw new InternalServerErrorException(error);
+      this.logger.error(
+        `saveResult failed (assessmentId=${assessment?.id}, isDraft=${isDraft}, type=${type}, name=${name})`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      if (error instanceof HttpException && error.getStatus() < 500) {
+        throw error;
+      }
+      // Generic message only: the underlying error (e.g. a TypeORM
+      // QueryFailedError) carries the SQL and its parameters, which include
+      // the user's answers, and must not be sent to the client.
+      throw new InternalServerErrorException(
+        'Failed to save the assessment result',
+        { cause: error },
+      );
+    }
+  }
+
+  /**
+   * Relevance belongs to a process characteristic, but it is stored on every
+   * guiding-question row of that characteristic, and the form's autosave only
+   * updates one of them. Apply the submitted relevance to all of the
+   * characteristic's rows. For "Not relevant" (0), also clear their
+   * justification and evidence and delete their answers, so nothing left over
+   * from an earlier "Relevant" stage reaches the scores or the report.
+   * Answers referenced by a data request (indirect approach) are kept: the
+   * foreign key forbids deleting them, and the report ignores them for
+   * "Not relevant" characteristics anyway.
+   */
+  private async applyProcessRelevance(
+    assessmentId: number,
+    results: CMResultDto[],
+  ) {
+    const relevanceByCharacteristic = collectProcessRelevance(results);
+
+    for (const [characteristicId, relevance] of relevanceByCharacteristic) {
+      const rows = await this.assessmentQuestionRepo.find({
+        select: { id: true },
+        where: {
+          assessment: { id: assessmentId },
+          characteristic: { id: characteristicId },
+        },
+      });
+      const questionIds = rows.map((r) => r.id);
+      if (questionIds.length === 0) continue;
+
+      await this.assessmentQuestionRepo.update(
+        { id: In(questionIds) },
+        relevance === NOT_RELEVANT
+          ? { relevance, comment: null, uploadedDocumentPath: null }
+          : { relevance },
+      );
+
+      if (relevance !== NOT_RELEVANT) continue;
+
+      const answers = await this.assessmentAnswerRepo.find({
+        select: { id: true },
+        where: { assessment_question: { id: In(questionIds) } },
+      });
+      const answerIds = answers.map((a) => a.id);
+      if (answerIds.length === 0) continue;
+
+      const requested = await this.parameterRequestRepo.find({
+        select: { id: true, cmAssessmentAnswer: { id: true } },
+        relations: { cmAssessmentAnswer: true },
+        loadEagerRelations: false,
+        where: { cmAssessmentAnswer: { id: In(answerIds) } },
+      });
+      const protectedIds = new Set(
+        requested.map((r) => r.cmAssessmentAnswer?.id),
+      );
+      const deletable = answerIds.filter((id) => !protectedIds.has(id));
+      if (deletable.length > 0) {
+        await this.assessmentAnswerRepo.delete({ id: In(deletable) });
+      }
     }
   }
 
@@ -312,7 +394,13 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
           .subQuery()
           .select('MAX(aq2.id)')
           .from(CMAssessmentQuestion, 'aq2')
-          .where('aq2.questionId = aq.questionId')
+          // Null-safe (<=>): rows saved as "Not relevant" before any guiding
+          // question was answered have questionId NULL, and `NULL = NULL`
+          // never matches, so their characteristic vanished from scores and
+          // the report. Scoped per characteristic so those rows dedupe per
+          // characteristic instead of across all of them.
+          .where('aq2.questionId <=> aq.questionId')
+          .andWhere('aq2.characteristicId = aq.characteristicId')
           .andWhere('aq2.assessmentId = :id')
           .getQuery();
         return `aq.id = ${subQuery}`;
@@ -383,12 +471,13 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
       let qs = questions.filter(
         (o) => o.characteristic.category.code === cat.code,
       );
-      qs = this.removeNullAssessmentQuestions(qs);
+      const relevanceByCode = this.characteristicRelevanceByCode(qs);
+      qs = this.removeNullAssessmentQuestions(qs, relevanceByCode);
       let chs = this.group(qs, 'characteristic', 'code');
       let ch_data = Object.keys(chs).map((ch) => {
         const chQuestions = chs[ch];
         const first = chQuestions[0];
-        const relevance = +first.relevance;
+        const relevance = relevanceByCode.get(ch) ?? +first.relevance;
 
         let score: number | null = relevance === 0 ? null : 0;
 
@@ -411,7 +500,7 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
 
         return Object.assign(new CharacteristicProcessData(), {
           code: first.characteristic.code,
-          relevance: first.relevance,
+          relevance,
           weight: first.characteristic.cm_weight,
           ch_score: score,
         });
@@ -1041,7 +1130,33 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
     return criterias;
   }
 
-  removeNullAssessmentQuestions(assessmentquestions: CMAssessmentQuestion[]) {
+  /**
+   * Relevance per process characteristic code, taken from the characteristic's
+   * most recently edited row: the same row the CM form shows. Must be computed
+   * before removeNullAssessmentQuestions drops unanswered rows.
+   */
+  characteristicRelevanceByCode(
+    assessmentquestions: CMAssessmentQuestion[],
+  ): Map<string, number> {
+    const rowsByCode = new Map<string, CMAssessmentQuestion[]>();
+    for (const q of assessmentquestions) {
+      const code = q.characteristic?.code;
+      if (!code) continue;
+      if (!rowsByCode.has(code)) rowsByCode.set(code, []);
+      rowsByCode.get(code).push(q);
+    }
+    const relevanceByCode = new Map<string, number>();
+    for (const [code, rows] of rowsByCode) {
+      const relevance = latestRelevance(rows);
+      if (relevance !== undefined) relevanceByCode.set(code, relevance);
+    }
+    return relevanceByCode;
+  }
+
+  removeNullAssessmentQuestions(
+    assessmentquestions: CMAssessmentQuestion[],
+    relevanceByCode?: Map<string, number>,
+  ) {
     let AssessQ: CMAssessmentQuestion[] = [];
     assessmentquestions.map((q) => {
       if (
@@ -1064,7 +1179,8 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
           AssessQ.push(q);
         } else if (
           q.assessmentAnswers[0]?.answer?.id === undefined &&
-          q.relevance === 0
+          (relevanceByCode?.get(q.characteristic.code) ?? q.relevance) ===
+            NOT_RELEVANT
         ) {
           AssessQ.push(q);
         }
@@ -1119,7 +1235,13 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
           .subQuery()
           .select('MAX(aq2.id)')
           .from(CMAssessmentQuestion, 'aq2')
-          .where('aq2.questionId = aq.questionId')
+          // Null-safe (<=>): rows saved as "Not relevant" before any guiding
+          // question was answered have questionId NULL, and `NULL = NULL`
+          // never matches, so their characteristic vanished from scores and
+          // the report. Scoped per characteristic so those rows dedupe per
+          // characteristic instead of across all of them.
+          .where('aq2.questionId <=> aq.questionId')
+          .andWhere('aq2.characteristicId = aq.characteristicId')
           .andWhere('aq2.assessmentId = :id')
           .getQuery();
         return `aq.id = ${subQuery}`;
@@ -1140,18 +1262,22 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
       let qs = cmAssessmentQuestions.filter(
         (o) => o.characteristic.category.code === cat.code,
       );
-      qs = this.removeNullAssessmentQuestions(qs);
+      const relevanceByCode = this.characteristicRelevanceByCode(qs);
+      qs = this.removeNullAssessmentQuestions(qs, relevanceByCode);
       let chs = this.group(qs, 'characteristic', 'code');
       let ch_data = Object.keys(chs).map((ch) => {
-        const chQuestions = chs[ch];
+        const first = chs[ch][0];
+        const relevance = relevanceByCode.get(ch) ?? +first.relevance;
+
+        // A "Not relevant" characteristic has no guiding-question answers,
+        // justification or evidence. Older saves left those on the rows, so
+        // drop them here rather than print stale text in the report.
+        const chQuestions: any[] = relevance === NOT_RELEVANT ? [] : chs[ch];
         if (chQuestions.length > maxLength) {
           maxLength = chQuestions.length;
         }
 
-        const first = chQuestions[0];
-        const relevance = +first.relevance;
-
-        let score: number | null = relevance === 0 ? null : 0;
+        let score: number | null = relevance === NOT_RELEVANT ? null : 0;
 
         const questions: QuestionData[] = chQuestions.map((q) => {
           const answer = q.assessmentAnswers[0]?.answer;
@@ -1179,7 +1305,7 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
         return Object.assign(new CharacteristicProcessData(), {
           name: first.characteristic.name,
           code: first.characteristic.code,
-          relevance: first.relevance,
+          relevance,
           weight: first.characteristic.cm_weight,
           questions,
           raw_questions: [...questions],
@@ -1273,8 +1399,7 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
   }
 
   async saveTcValue(assessmentId: number, result: CMScoreDto) {
-    let tc_score = 0;
-    let questions = await this.assessmentQuestionRepo
+    const questionCount = await this.assessmentQuestionRepo
       .createQueryBuilder('aq')
       .innerJoin(
         'aq.assessment',
@@ -1282,18 +1407,8 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
         'assessment.id = aq.assessmentId',
       )
       .where('assessment.id = :id', { id: assessmentId })
-      .getMany();
-    if (questions.length > 0) {
-      let qIds: number[] = questions.map((q) => q.id);
-      let answers = await this.assessmentAnswerRepo
-        .createQueryBuilder('ans')
-        .innerJoin(
-          'ans.assessment_question',
-          'question',
-          'question.id = ans.assessmentQuestionId',
-        )
-        .where('question.id In (:id)', { id: qIds })
-        .getMany();
+      .getCount();
+    if (questionCount > 0) {
       let score =
         (result.process_score + result.outcome_score?.outcome_score) / 2;
       let update_score = {};

@@ -1582,6 +1582,11 @@ export class ReportService extends TypeOrmCrudService<Report> {
         let category: any = {};
         let categoryarray = new Array();
         category.name = cat.name;
+        const notRelevant = new Set(
+          cat.characteristic
+            .filter((a) => +a.relevance === 0)
+            .map((a) => a.code),
+        );
         category.characteristics = cat.characteristic.map((a) => {
           a.relevance = this.mapRelevance(a.relevance);
           return a;
@@ -1592,7 +1597,9 @@ export class ReportService extends TypeOrmCrudService<Report> {
             char.raw_questions.push({
               question: null,
               score: null,
-              justification: null,
+              // "Not relevant" has no rationale by design: print '-' (as the
+              // Investment tool does), not "No justification was provided".
+              justification: notRelevant.has(char.code) ? '-' : null,
               document: null,
             });
           }

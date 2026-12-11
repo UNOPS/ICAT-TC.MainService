@@ -59,16 +59,17 @@ export class CMAssessmentQuestionController implements CrudController<CMAssessme
     let obj = {
       description: req.isDraft ? 'Save draft assessment : ' + tool : 'Create assessment : ' + tool
     }
-    let body = { ...details, ...obj }
+    const body = { ...details, ...obj }
+    let saved: Awaited<ReturnType<CMAssessmentQuestionService['saveResult']>>
     try {
-      body = { ...body, ...{ actionStatus:req.isDraft ? 'Saved draft successfully' : 'Created assessment successfully', } }
-      this.auditDetailService.log(body)
-      return await this.service.saveResult(req.result, req.assessment, req.isDraft, req.name, req.type, req.expectedGHGMitigation)
+      saved = await this.service.saveResult(req.result, req.assessment, req.isDraft, req.name, req.type, req.expectedGHGMitigation)
     } catch (error) {
-      body = { ...body, ...{ actionStatus:req.isDraft ? 'Failed to save draft' : 'Failed to create assessment', } }
-      this.auditDetailService.log(body);
-      throw new InternalServerErrorException(error)
+      this.auditDetailService.log({ ...body, actionStatus: req.isDraft ? 'Failed to save draft' : 'Failed to create assessment' })
+      // The service has already logged the cause and turned it into a safe HTTP error.
+      throw error
     }
+    this.auditDetailService.log({ ...body, actionStatus: req.isDraft ? 'Saved draft successfully' : 'Created assessment successfully' })
+    return saved
   }
 
   @UseGuards(JwtAuthGuard)
