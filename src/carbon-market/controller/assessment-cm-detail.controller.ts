@@ -1,6 +1,6 @@
 import { Crud, CrudController, CrudRequest, Override, ParsedBody, ParsedRequest } from "@nestjsx/crud";
 import { AssessmentCMDetail } from "../entity/assessment-cm-detail.entity";
-import { Controller, Get, InternalServerErrorException,Request, Query, UseGuards } from "@nestjs/common";
+import { Controller, Get,Request, Query, UseGuards } from "@nestjs/common";
 import { AssessmentCMDetailService } from "../service/assessment-cm-detail.service";
 import { JwtAuthGuard } from "src/auth/guards/jwt-auth.guard";
 
@@ -58,12 +58,8 @@ export class AssessmentCMDetailController
     @ParsedRequest() req: CrudRequest,
     @ParsedBody() dto: AssessmentCMDetail,
   ): Promise<AssessmentCMDetail> {
-    try {
-      let ca = await this.service.save(dto);
-      return ca;
-    } catch (error) {
-      throw new InternalServerErrorException(error)
-    }
+    let ca = await this.service.save(dto);
+    return ca;
 
   }
 

@@ -12,7 +12,6 @@ import {
   Res,
   NotFoundException,
   ServiceUnavailableException,
-  InternalServerErrorException,
   StreamableFile,
 } from '@nestjs/common';
 import { ReportService } from './report.service';
@@ -159,7 +158,7 @@ export class ReportController {
     } catch (error) {
       body = { ...body, ...{ actionStatus: "Failed to generate report", } }
       this.auditDetailService.log(body)
-      throw new InternalServerErrorException(error)
+      throw error;
     }
   
   }
@@ -226,7 +225,7 @@ export class ReportController {
     } catch (error) {
       body = { ...body, ...{ actionStatus: "Failed to generate comparison report", } }
       this.auditDetailService.log(body)
-      throw new InternalServerErrorException(error)
+      throw error;
     }
   }
 

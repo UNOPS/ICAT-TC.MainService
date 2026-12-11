@@ -5,7 +5,6 @@ import { UpdateAssessmentDto } from './dto/update-assessment.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { TokenDetails, TokenReqestType } from 'src/utills/token_details';
 import { DataVerifierDto } from './dto/dataVerifier.dto';
-import { getConnection } from 'typeorm';
 import { LoginRole, RoleGuard } from 'src/auth/guards/roles.guard';
 
 @Controller('assessment')
@@ -83,19 +82,7 @@ export class AssessmentController {
   @UseGuards(JwtAuthGuard,RoleGuard([LoginRole.MRV_ADMIN,LoginRole.QC_TEAM,LoginRole.MASTER_ADMIN]))
   @Put('accept-qc')
   async acceptQC(@Body() updateDeadlineDto: DataVerifierDto): Promise<boolean> {
-
-    const queryRunner = getConnection().createQueryRunner();
-    await queryRunner.startTransaction();
-    try {
-      let paeameter = this.assessmentService.acceptQC(updateDeadlineDto);
-      return paeameter;
-    }
-    catch (err) {
-      await queryRunner.rollbackTransaction();
-      return err;
-    } finally {
-      await queryRunner.release();
-    }
+    return await this.assessmentService.acceptQC(updateDeadlineDto);
   }
   @UseGuards(JwtAuthGuard,RoleGuard([LoginRole.MASTER_ADMIN]))
   @Get('getAssessmentsForApproveData/:id/:assessmentYear/:userName')

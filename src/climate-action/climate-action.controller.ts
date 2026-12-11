@@ -1,4 +1,4 @@
-import { Body, Controller, Get, InternalServerErrorException, Param, Patch, Post, Query, Req, Request, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, Request, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Crud,
@@ -115,7 +115,7 @@ export class ProjectController implements CrudController<ClimateAction> {
     } catch (error) {
       body = { ...body, ...{ actionStatus: "Failed to propose intervention", } }
       this.auditDetailService.log(body)
-      throw new InternalServerErrorException(error)
+      throw error;
     }
 
   }

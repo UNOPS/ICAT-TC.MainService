@@ -247,7 +247,7 @@ export class InstitutionController implements CrudController<Institution> {
     catch (err) {
       body = { ...body, ...{ actionStatus: "Failed to create", } }
       this.auditDetailService.log(body)
-      return err;
+      throw err;
     } finally {
     }
   }

@@ -384,8 +384,7 @@ export class AssessmentService extends TypeOrmCrudService<Assessment> {
       let originalStatus = dataRequestItem.qaStatus;
       dataRequestItem.qaStatus = updateDataRequestDto.status;
 
-      this.repo.save(dataRequestItem).then((res) => {
-      });
+      await this.repo.save(dataRequestItem);
     }
     return true;
   }
