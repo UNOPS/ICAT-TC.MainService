@@ -1,4 +1,4 @@
-import { Inject, Injectable, InternalServerErrorException } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { TypeOrmCrudService } from "@nestjsx/crud-typeorm";
 import { AssessmentCMDetail } from "../entity/assessment-cm-detail.entity";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -135,54 +135,34 @@ export class AssessmentCMDetailService extends TypeOrmCrudService<AssessmentCMDe
   }
 
   save(dto: AssessmentCMDetail) {
-    try {
-      return this.repo.save(dto);
-    } catch (error) {
-      throw new InternalServerErrorException(error)
-    }
+    return this.repo.save(dto);
   }
 
   async updateExpectedGhgMitigation(cmDetailId: number, expectedGhgMitigation: number) {
-    try {
-      await this.repo
-        .createQueryBuilder()
-        .update(AssessmentCMDetail)
-        .set({ expected_ghg_mitigation: expectedGhgMitigation })
-        .where("id = :id", { id: cmDetailId })
-        .execute();
-    } catch (error) {
-      throw new InternalServerErrorException(error)
-    }
+    await this.repo
+      .createQueryBuilder()
+      .update(AssessmentCMDetail)
+      .set({ expected_ghg_mitigation: expectedGhgMitigation })
+      .where("id = :id", { id: cmDetailId })
+      .execute();
   }
 
   async deleteCmAssessmentDetail(assessmentId: number) {
     await this.deleteGeographicalAreasCovered(assessmentId);
     await this.deleteInvestorSector(assessmentId);
 
-    try {
-      await this.repo.delete({cmassessment: {id: assessmentId}});
-    } catch (error) {
-      throw new InternalServerErrorException();
-    }
+    await this.repo.delete({cmassessment: {id: assessmentId}});
 
   }
 
   async deleteGeographicalAreasCovered(assessmentId: number){
-    try {
-      await this.geographicalAreasCoveredRepo.delete({assessment: {id: assessmentId}});
-    
-    } catch (error) {
-      throw new InternalServerErrorException()
-    }
+    await this.geographicalAreasCoveredRepo.delete({assessment: {id: assessmentId}});
+  
   }
 
   async deleteInvestorSector(assessmentId: number) {
-    try {
-      await this.investorSectorRepo.delete({assessment: {id: assessmentId}});
-     
-    } catch (error) {
-      throw new InternalServerErrorException()
-    }
+    await this.investorSectorRepo.delete({assessment: {id: assessmentId}});
+   
   }
 }
 

@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Get,
-  InternalServerErrorException,
   Param,
   Patch,
   Post,
@@ -81,19 +80,15 @@ export class UsersController implements CrudController<User> {
     } catch (error) {
       body = { ...body, ...{ actionStatus: "Failed to create", } }
       this.auditDetailService.log(body)
-      throw new InternalServerErrorException(error)
+      throw error;
     }
 
   }
   @Post('updateUser')
   @UseGuards(JwtAuthGuard)
   async Update(@Body() createUserDto: User): Promise<User> {
-    try {
-      let user = await this.service.update(createUserDto);
-      return user 
-    } catch (error) {
-      throw new InternalServerErrorException(error)
-    }
+    let user = await this.service.update(createUserDto);
+    return user 
   }
 
   @Public()

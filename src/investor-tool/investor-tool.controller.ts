@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param,  Query, Put, UseInterceptors, UploadedFile, UploadedFiles, UseGuards, InternalServerErrorException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param,  Query, Put, UseInterceptors, UploadedFile, UploadedFiles, UseGuards } from '@nestjs/common';
 import { InvestorToolService } from './investor-tool.service';
 import { CreateInvestorToolDto } from './dto/create-investor-tool.dto';
 import { UpdateInvestorToolDto } from './dto/update-investor-tool.dto';
@@ -68,7 +68,7 @@ export class InvestorToolController {
     } catch(error) {
       body = { ...body, ...{ actionStatus: req.isEdit ? 'Failed to edit' : (req.isDraft ? 'Failed to saved draft' : 'Failed to created assessment') } }
       this.auditDetailService.log(body)
-      throw new InternalServerErrorException()
+      throw error;
     } 
   }
 
@@ -88,7 +88,7 @@ export class InvestorToolController {
     } catch(error) {
       body = { ...body, ...{ actionStatus: req.isEdit ? 'Failed to edit' : (req.isDraft ? 'Failed to saved draft' : 'Failed to created assessment') } }
       this.auditDetailService.log(body)
-      throw new InternalServerErrorException()
+      throw error;
     } 
   }
 
@@ -281,7 +281,7 @@ export class InvestorToolController {
     } catch (error) {
       body = { ...body, ...{ actionStatus: "Failed to save SDG Priorities", } }
       this.auditDetailService.log(body)
-      throw new InternalServerErrorException(error)
+      throw error;
     }
   }
 

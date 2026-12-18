@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, UseGuards, Query, InternalServerErrorException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, UseGuards, Query } from '@nestjs/common';
 import { PortfolioService } from './portfolio.service';
 import { Portfolio } from './entities/portfolio.entity';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
@@ -27,7 +27,7 @@ export class PortfolioController {
     } catch (error) {
       body = { ...body, ...{ actionStatus: 'Failed to create portfolio' } }
       this.auditDetailService.log(body)
-      throw new InternalServerErrorException(error)
+      throw error;
     }
   }
 

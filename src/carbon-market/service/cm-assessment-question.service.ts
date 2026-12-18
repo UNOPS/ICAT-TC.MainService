@@ -1454,105 +1454,101 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
     options: IPaginationOptions,
     intervention_ids?: number[],
   ): Promise<any> {
-    try {
-      if (intervention_ids && !Array.isArray(intervention_ids)) {
-        intervention_ids = [intervention_ids];
-      }
-      let user = this.userService.currentUser();
-      const currentUser = await user;
-      const isUserExternal = currentUser?.userType?.name === 'External';
-      let tool = 'CARBON_MARKET';
-
-      let queryResults = await this.resultsRepo
-        .createQueryBuilder('result')
-        .leftJoinAndMapOne(
-          'result.assessment',
-          Assessment,
-          'assessment',
-          `assessment.id = result.assessment_id and assessment.tool='CARBON_MARKET' `,
-        )
-        .innerJoinAndMapOne(
-          'assessment.climateAction',
-          ClimateAction,
-          'climateAction',
-          `climateAction.id = assessment.climateAction_id and not climateAction.status =-20 `,
-        );
-
-      if (isUserExternal) {
-        queryResults = queryResults.innerJoinAndMapOne(
-          'assessment.user',
-          Country,
-          'user',
-          `user.id = assessment.user_id and user.id = :userid`,
-        );
-      } else {
-        queryResults = queryResults.innerJoinAndMapOne(
-          'climateAction.country',
-          Country,
-          'country',
-          `country.id = climateAction.countryId and country.id = :countryid`,
-        );
-      }
-
-      if (intervention_ids?.length > 0) {
-      } else {
-      }
-      queryResults.where('', {
-        userid: currentUser?.id,
-        countryid: currentUser?.country?.id,
-      });
-
-      const results = await queryResults.getMany();
-      let filteredResults = results;
-
-      let formattedResults = await Promise.all(
-        filteredResults.map(async (result) => {
-          return {
-            assessment_id: result.assessment.id,
-            assessment: result.id,
-            process_score: result.averageProcess,
-            outcome_score: result.averageOutcome,
-            intervention: result.assessment.climateAction?.policyName,
-            intervention_id: result.assessment.climateAction?.intervention_id,
-            assessment_period:
-              (result.assessment.from !== null
-                ? moment(result.assessment.from).format('DD/MM/yyyy')
-                : null) +
-              ' - ' +
-              (result.assessment.to !== null
-                ? moment(result.assessment.to).format('DD/MM/yyyy')
-                : null),
-          };
-        }),
-      );
-
-      let interventions_to_filter = [];
-      formattedResults.map((r) => {
-        interventions_to_filter.push({
-          intervention: r.intervention + '(' + r.assessment_period + ')',
-          intervention_id: r.assessment,
-        });
-      });
-
-      if (intervention_ids?.length > 0) {
-        let ids = intervention_ids.map((id) => +id);
-        formattedResults = formattedResults.filter((r) =>
-          ids.includes(r.assessment),
-        );
-      }
-
-      interventions_to_filter = this.getDistinctObjects(
-        interventions_to_filter,
-        'intervention_id',
-      );
-      let paginated_data = await this.paginateArray(formattedResults, options);
-      return {
-        interventions: interventions_to_filter,
-        assessments: paginated_data,
-      };
-    } catch (error) {
-      throw new InternalServerErrorException(error);
+    if (intervention_ids && !Array.isArray(intervention_ids)) {
+      intervention_ids = [intervention_ids];
     }
+    let user = this.userService.currentUser();
+    const currentUser = await user;
+    const isUserExternal = currentUser?.userType?.name === 'External';
+    let tool = 'CARBON_MARKET';
+
+    let queryResults = await this.resultsRepo
+      .createQueryBuilder('result')
+      .leftJoinAndMapOne(
+        'result.assessment',
+        Assessment,
+        'assessment',
+        `assessment.id = result.assessment_id and assessment.tool='CARBON_MARKET' `,
+      )
+      .innerJoinAndMapOne(
+        'assessment.climateAction',
+        ClimateAction,
+        'climateAction',
+        `climateAction.id = assessment.climateAction_id and not climateAction.status =-20 `,
+      );
+
+    if (isUserExternal) {
+      queryResults = queryResults.innerJoinAndMapOne(
+        'assessment.user',
+        Country,
+        'user',
+        `user.id = assessment.user_id and user.id = :userid`,
+      );
+    } else {
+      queryResults = queryResults.innerJoinAndMapOne(
+        'climateAction.country',
+        Country,
+        'country',
+        `country.id = climateAction.countryId and country.id = :countryid`,
+      );
+    }
+
+    if (intervention_ids?.length > 0) {
+    } else {
+    }
+    queryResults.where('', {
+      userid: currentUser?.id,
+      countryid: currentUser?.country?.id,
+    });
+
+    const results = await queryResults.getMany();
+    let filteredResults = results;
+
+    let formattedResults = await Promise.all(
+      filteredResults.map(async (result) => {
+        return {
+          assessment_id: result.assessment.id,
+          assessment: result.id,
+          process_score: result.averageProcess,
+          outcome_score: result.averageOutcome,
+          intervention: result.assessment.climateAction?.policyName,
+          intervention_id: result.assessment.climateAction?.intervention_id,
+          assessment_period:
+            (result.assessment.from !== null
+              ? moment(result.assessment.from).format('DD/MM/yyyy')
+              : null) +
+            ' - ' +
+            (result.assessment.to !== null
+              ? moment(result.assessment.to).format('DD/MM/yyyy')
+              : null),
+        };
+      }),
+    );
+
+    let interventions_to_filter = [];
+    formattedResults.map((r) => {
+      interventions_to_filter.push({
+        intervention: r.intervention + '(' + r.assessment_period + ')',
+        intervention_id: r.assessment,
+      });
+    });
+
+    if (intervention_ids?.length > 0) {
+      let ids = intervention_ids.map((id) => +id);
+      formattedResults = formattedResults.filter((r) =>
+        ids.includes(r.assessment),
+      );
+    }
+
+    interventions_to_filter = this.getDistinctObjects(
+      interventions_to_filter,
+      'intervention_id',
+    );
+    let paginated_data = await this.paginateArray(formattedResults, options);
+    return {
+      interventions: interventions_to_filter,
+      assessments: paginated_data,
+    };
   }
 
   getDistinctObjects(array, property) {
@@ -1728,50 +1724,42 @@ export class CMAssessmentQuestionService extends TypeOrmCrudService<CMAssessment
   }
 
   async getCMDefaultValues(characteristic_id: number) {
-    try {
-      return await this.cmDefaultValueRepo
-        .createQueryBuilder('default_value')
-        .innerJoin(
-          'default_value.characteristic',
-          'characteristic',
-          'characteristic.id = default_value.characteristicId',
-        )
-        .where('characteristic.id = :id', { id: characteristic_id })
-        .getMany();
-    } catch (error) {
-      throw new InternalServerErrorException();
-    }
+    return await this.cmDefaultValueRepo
+      .createQueryBuilder('default_value')
+      .innerJoin(
+        'default_value.characteristic',
+        'characteristic',
+        'characteristic.id = default_value.characteristicId',
+      )
+      .where('characteristic.id = :id', { id: characteristic_id })
+      .getMany();
   }
 
   async deleteCMAssessment(assessementId: number) {
-    try {
-      await this.assessmentCMDetailService.deleteCmAssessmentDetail(
-        assessementId,
+    await this.assessmentCMDetailService.deleteCmAssessmentDetail(
+      assessementId,
+    );
+    let assessmentQuestions = await this.repo
+      .createQueryBuilder('cmAssessmentQuestion')
+      .innerJoin(
+        'cmAssessmentQuestion.assessment',
+        'assessment',
+        'assessment.id = cmAssessmentQuestion.assessmentId',
+      )
+      .select(['cmAssessmentQuestion.id'])
+      .where('assessment.id = :assessmentId', { assessmentId: assessementId })
+      .getMany();
+
+    if (assessmentQuestions && assessmentQuestions.length > 0) {
+      let assessmentQuestionIds = assessmentQuestions.map((q) => q.id);
+      await this.cMAssessmentAnswerService.deleteAssessmentAnswers(
+        assessmentQuestionIds,
       );
-      let assessmentQuestions = await this.repo
-        .createQueryBuilder('cmAssessmentQuestion')
-        .innerJoin(
-          'cmAssessmentQuestion.assessment',
-          'assessment',
-          'assessment.id = cmAssessmentQuestion.assessmentId',
-        )
-        .select(['cmAssessmentQuestion.id'])
-        .where('assessment.id = :assessmentId', { assessmentId: assessementId })
-        .getMany();
 
-      if (assessmentQuestions && assessmentQuestions.length > 0) {
-        let assessmentQuestionIds = assessmentQuestions.map((q) => q.id);
-        await this.cMAssessmentAnswerService.deleteAssessmentAnswers(
-          assessmentQuestionIds,
-        );
-
-        for await (let id of assessmentQuestionIds) {
-          await this.repo.delete({ id: id });
-        }
-      } else {
+      for await (let id of assessmentQuestionIds) {
+        await this.repo.delete({ id: id });
       }
-    } catch (error) {
-      throw new InternalServerErrorException(error);
+    } else {
     }
   }
 }
