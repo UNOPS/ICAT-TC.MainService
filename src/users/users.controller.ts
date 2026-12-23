@@ -1,5 +1,6 @@
 import {
   Body,
+  ClassSerializerInterceptor,
   Controller,
   Delete,
   Get,
@@ -9,6 +10,7 @@ import {
   Query,
   Request,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
@@ -165,7 +167,7 @@ export class UsersController implements CrudController<User> {
   @Throttle(authThrottle)
   @Get('isUserAvailable/:userName')
   async isUserAvailable(@Param('userName') userName: string): Promise<boolean> {
-    return await this.service.isUserAvailable(userName);
+    return !!(await this.service.isUserAvailable(userName));
   }
   @UseGuards(JwtAuthGuard,RoleGuard([LoginRole.MASTER_ADMIN,LoginRole.COUNTRY_ADMIN,LoginRole.SECTOR_ADMIN,LoginRole.DATA_COLLECTION_TEAM,LoginRole.MRV_ADMIN,LoginRole.TECNICAL_TEAM,LoginRole.INSTITUTION_ADMIN]))
 
@@ -176,6 +178,7 @@ export class UsersController implements CrudController<User> {
 
   @Public()
   @Throttle(authThrottle)
+  @UseInterceptors(ClassSerializerInterceptor)
   @Get('findUserByUserNameEx/:userName')
   async findUserByUserNameEx(@Param('userName') userName: string): Promise<any> {
     return await this.service.isUserAvailable(userName)
