@@ -178,7 +178,7 @@ export class UsersController implements CrudController<User> {
 
   @Public()
   @Throttle(authThrottle)
-  @UseInterceptors(ClassSerializerInterceptor) // drops password, salt and resetToken
+  @UseInterceptors(ClassSerializerInterceptor)
   @Get('findUserByUserNameEx/:userName')
   async findUserByUserNameEx(@Param('userName') userName: string): Promise<any> {
     return await this.service.isUserAvailable(userName)
